@@ -38,6 +38,7 @@ async def cmd_start(message: Message, admin_ids: list[int], **kwargs: Any) -> No
     kb.button(text="History", callback_data="history")
     kb.button(text="Settings", callback_data="settings")
     kb.button(text="Floor Prices", callback_data="floors")
+    kb.button(text="Check Market", callback_data="market_check")
     kb.adjust(2)
     await message.answer(
         "MRKT Trading Bot\n\nChoose an option:",
@@ -212,6 +213,60 @@ async def cb_floors(
     await callback.answer()
 
 
+# ── Market Check ────────────────────────────────────────
+@router.callback_query(F.data == "market_check")
+async def cb_market_check(
+    callback: CallbackQuery, client: MRKTClient, **kwargs: Any
+) -> None:
+    await callback.answer()
+    await callback.message.edit_text(  # type: ignore[union-attr]
+        "⏳ Fetching gifts from MRKT marketplace…"
+    )
+
+    try:
+        result = await client.get_gifts_on_sale(count=20)
+    except Exception as exc:
+        kb = InlineKeyboardBuilder()
+        kb.button(text="Retry", callback_data="market_check")
+        kb.button(text="Back", callback_data="menu")
+        kb.adjust(2)
+        await callback.message.edit_text(  # type: ignore[union-attr]
+            f"<b>Market Check</b>\n\n❌ API error:\n<code>{exc}</code>",
+            reply_markup=kb.as_markup(),
+            parse_mode="HTML",
+        )
+        return
+
+    gifts: list[dict] = result.get("gifts", []) if isinstance(result, dict) else []
+    total: int = result.get("total", len(gifts)) if isinstance(result, dict) else len(gifts)
+
+    lines = ["<b>Market Check</b>\n"]
+
+    if not gifts:
+        lines.append("⚠️ No gifts returned — API may be down or token expired.")
+    else:
+        lines.append(f"✅ API is responding\n")
+        lines.append(f"Gifts visible: <b>{total}</b> (showing top {len(gifts)})\n")
+        lines.append("<b>Cheapest listings:</b>")
+        for gift in gifts[:5]:
+            name = gift.get("title") or gift.get("name") or "Unknown"
+            collection = gift.get("collectionName", "")
+            price_nano = gift.get("salePrice") or gift.get("price") or 0
+            price_ton = nano_to_ton(int(price_nano)) if price_nano else 0.0
+            label = f"{collection} — {name}" if collection else name
+            lines.append(f"• <b>{label}</b>: {_fmt_ton(price_ton)} TON")
+
+    kb = InlineKeyboardBuilder()
+    kb.button(text="Refresh", callback_data="market_check")
+    kb.button(text="Back", callback_data="menu")
+    kb.adjust(2)
+    await callback.message.edit_text(  # type: ignore[union-attr]
+        "\n".join(lines),
+        reply_markup=kb.as_markup(),
+        parse_mode="HTML",
+    )
+
+
 # ── Menu ────────────────────────────────────────────────
 @router.callback_query(F.data == "menu")
 async def cb_menu(callback: CallbackQuery, **kwargs: Any) -> None:
@@ -220,6 +275,7 @@ async def cb_menu(callback: CallbackQuery, **kwargs: Any) -> None:
     kb.button(text="History", callback_data="history")
     kb.button(text="Settings", callback_data="settings")
     kb.button(text="Floor Prices", callback_data="floors")
+    kb.button(text="Check Market", callback_data="market_check")
     kb.adjust(2)
     await callback.message.edit_text(  # type: ignore[union-attr]
         "MRKT Trading Bot\n\nChoose an option:",
