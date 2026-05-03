@@ -61,16 +61,19 @@ class MRKTClient:
 
     def set_token(self, token: str) -> None:
         self._token = token
+        # Force a new session to be created with the updated cookie on next request.
+        if self._session and not self._session.closed:
+            asyncio.ensure_future(self._session.close())
+        self._session = None
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            headers = {**self.DEFAULT_HEADERS, "Authorization": self._token}
-            cookie_jar = aiohttp.CookieJar()
             self._session = aiohttp.ClientSession(
-                headers=headers,
-                cookie_jar=cookie_jar,
+                headers=self.DEFAULT_HEADERS,
+                cookie_jar=aiohttp.CookieJar(),
                 timeout=aiohttp.ClientTimeout(total=15),
             )
+            self._session.cookie_jar.update_cookies({"access_token": self._token})
         return self._session
 
     async def close(self) -> None:
