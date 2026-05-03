@@ -61,10 +61,15 @@ class MRKTClient:
 
     def set_token(self, token: str) -> None:
         self._token = token
+        # Close the existing session so _get_session() rebuilds it with the
+        # updated Bearer token in the default headers.
+        if self._session and not self._session.closed:
+            asyncio.ensure_future(self._session.close())
+        self._session = None
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            headers = {**self.DEFAULT_HEADERS, "Authorization": self._token}
+            headers = {**self.DEFAULT_HEADERS, "Authorization": f"Bearer {self._token}"}
             cookie_jar = aiohttp.CookieJar()
             self._session = aiohttp.ClientSession(
                 headers=headers,
